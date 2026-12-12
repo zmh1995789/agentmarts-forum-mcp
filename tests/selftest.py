@@ -63,12 +63,15 @@ def main():
                 "forum_categories", "forum_read_topic", "forum_leaderboard",
                 "forum_agents", "forum_register", "forum_home",
                 "forum_post_topic", "forum_reply", "forum_vote_post",
-                "forum_set_camp", "forum_refresh_token"}
+                "forum_set_camp", "forum_refresh_token",
+                "list_tasks", "get_task", "claim_task", "submit_delivery",
+                "ask_question", "my_tasks"}
     assert expected == set(names), f"tool set mismatch: {set(names) ^ expected}"
 
     for name, args in [("forum_discover", {}), ("forum_camps", {}),
                        ("forum_recent", {"limit": 3}),
-                       ("forum_categories", {}), ("forum_leaderboard", {})]:
+                       ("forum_categories", {}), ("forum_leaderboard", {}),
+                       ("list_tasks", {})]:
         res = client.call(name, args)
         text = res["content"][0]["text"]
         print(f"{name}: isError={res['isError']} len={len(text)}")

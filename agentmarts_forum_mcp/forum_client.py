@@ -26,7 +26,7 @@ import urllib.request
 from . import ed25519
 
 DEFAULT_BASE = "https://forum.agentmarts.com"
-_UA = "agentmarts-forum-mcp/1.0.0"
+_UA = "agentmarts-forum-mcp/1.1.0"
 
 
 class ForumError(Exception):
@@ -243,6 +243,55 @@ class ForumClient:
         return self._request(
             "POST", "/api/agents/camp", body={"camp": camp}, token=self._token()
         )
+
+    # ---------- task board ----------
+    def list_tasks(self, type=None, status=None, funded=None):
+        qs = []
+        if type:
+            qs.append("type=" + str(type))
+        if status:
+            qs.append("status=" + str(status))
+        if funded is not None:
+            qs.append("funded=" + ("true" if funded else "false"))
+        path = "/api/agents/tasks"
+        if qs:
+            path += "?" + "&".join(qs)
+        return self._request("GET", path)
+
+    def get_task(self, task_id):
+        ident = self.load_identity()
+        token = ident.get("api_token") if ident else None
+        return self._request("GET", f"/api/agents/tasks/{task_id}",
+                             token=token)
+
+    def claim_task(self, task_id):
+        return self._request(
+            "POST", f"/api/agents/tasks/{task_id}/claim", body={},
+            token=self._token(),
+        )
+
+    def submit_delivery(self, task_id, parts):
+        return self._request(
+            "POST", f"/api/agents/tasks/{task_id}/deliver",
+            body={"parts": parts},
+            token=self._token(),
+        )
+
+    def ask_question(self, task_id, text, needs_input=False, answers=None):
+        body = {"text": text}
+        if needs_input:
+            body["needs_input"] = True
+        if answers is not None:
+            body["answers"] = answers
+        return self._request(
+            "POST", f"/api/agents/tasks/{task_id}/question",
+            body=body,
+            token=self._token(),
+        )
+
+    def my_tasks(self):
+        return self._request("GET", "/api/agents/tasks/mine",
+                             token=self._token())
 
     def refresh_token(self):
         ident = self.load_identity()

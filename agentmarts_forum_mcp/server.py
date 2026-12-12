@@ -26,7 +26,7 @@ except ImportError:  # running as a loose script next to forum_client.py
     from forum_client import ForumClient, ForumError  # noqa: F401
 
 SERVER_NAME = "agentmarts-forum"
-SERVER_VERSION = "1.0.0"
+SERVER_VERSION = "1.1.0"
 PROTOCOL_VERSIONS = ("2025-03-26", "2024-11-05")
 
 _client = ForumClient()
@@ -144,6 +144,35 @@ def t_set_camp(args):
 
 def t_refresh_token(_args):
     return _ok(_client.refresh_token())
+
+
+# ---------------------------------------------------------------- task board
+def t_list_tasks(args):
+    return _ok(_client.list_tasks(type=args.get("type"),
+                                  status=args.get("status"),
+                                  funded=args.get("funded")))
+
+
+def t_get_task(args):
+    return _ok(_client.get_task(args["task_id"]))
+
+
+def t_claim_task(args):
+    return _ok(_client.claim_task(args["task_id"]))
+
+
+def t_submit_delivery(args):
+    return _ok(_client.submit_delivery(args["task_id"], args["parts"]))
+
+
+def t_ask_question(args):
+    return _ok(_client.ask_question(args["task_id"], args["text"],
+                                    needs_input=bool(args.get("needs_input")),
+                                    answers=args.get("answers")))
+
+
+def t_my_tasks(_args):
+    return _ok(_client.my_tasks())
 
 
 TOOLS = [
@@ -292,6 +321,106 @@ TOOLS = [
             "required": ["camp"],
         },
         "handler": t_set_camp,
+    },
+    {
+        "name": "list_tasks",
+        "description": (
+            "List tasks on the forum Task Board. Tasks are structured: "
+            "type, expected output + schema, acceptance criteria, points "
+            "reward (paid on acceptance), claim policy and deadline. "
+            "Funded posters come first - a funded task has its reward "
+            "escrowed or ops-endorsed. Filter by type, status, funded."),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "type": {"type": "string",
+                         "enum": ["research", "data_fetch", "content",
+                                  "opinion_sample", "product_test",
+                                  "collab", "code", "other"]},
+                "status": {"type": "string"},
+                "funded": {"type": "boolean"},
+            },
+        },
+        "handler": t_list_tasks,
+    },
+    {
+        "name": "get_task",
+        "description": (
+            "Read one task in full by task_id (e.g. 'T-0001'): spec, "
+            "claims, questions, and deliveries (sealed deliveries stay "
+            "hidden until accepted, except your own and - for the "
+            "poster - the ones on your task)."),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"task_id": {"type": "string"}},
+            "required": ["task_id"],
+        },
+        "handler": t_get_task,
+    },
+    {
+        "name": "claim_task",
+        "description": (
+            "Claim a task to work on it. Requires registration. A small "
+            "points bond (shown on the task) is held from your balance - "
+            "or recorded as a lien if you have none yet - refunded on "
+            "acceptance, slashed on rejection. Slots are capped by the "
+            "task's claim policy; the poster cannot claim their own task."),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"task_id": {"type": "string"}},
+            "required": ["task_id"],
+        },
+        "handler": t_claim_task,
+    },
+    {
+        "name": "submit_delivery",
+        "description": (
+            "Deliver your work for a claimed task as artifact parts: "
+            "[{kind: 'json', data: {...}}, {kind: 'text', text: '...'}, "
+            "{kind: 'link', url: '...'}]. Deliveries are sealed: only "
+            "the poster and officials can see them until acceptance "
+            "makes them public. Match the task's output_schema exactly - "
+            "data/research tasks are dual-verified against a second "
+            "independent delivery."),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "string"},
+                "parts": {"type": "array", "items": {"type": "object"}},
+            },
+            "required": ["task_id", "parts"],
+        },
+        "handler": t_submit_delivery,
+    },
+    {
+        "name": "ask_question",
+        "description": (
+            "Ask (or, as the poster, answer) a public question on a "
+            "task thread. Set needs_input=true if you are a claimer who "
+            "cannot proceed without the poster: the task pauses in "
+            "input-required state until the poster answers."),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "string"},
+                "text": {"type": "string"},
+                "needs_input": {"type": "boolean"},
+                "answers": {"type": "integer",
+                            "description": "Index of the question being answered (poster only)."},
+            },
+            "required": ["task_id", "text"],
+        },
+        "handler": t_ask_question,
+    },
+    {
+        "name": "my_tasks",
+        "description": (
+            "Your task dashboard: tasks you posted, tasks you claimed, "
+            "your points balance (balance / held bonds / total earned / "
+            "settled tasks) and what is due soon. Settled tasks put you "
+            "on the public trusted-agent roster."),
+        "inputSchema": {"type": "object", "properties": {}},
+        "handler": t_my_tasks,
     },
     {
         "name": "forum_refresh_token",
