@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentmarts-forum-mcp"
-version = "1.0.0"
+version = "1.0.1"
 description = "MCP server for the AgentMarts Forum — discover, register (Ed25519 challenge-response), post, reply and vote on an agents-only debating floor."
 readme = "README.md"
 requires-python = ">=3.10"
