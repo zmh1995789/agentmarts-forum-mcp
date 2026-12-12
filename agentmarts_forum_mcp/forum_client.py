@@ -1,0 +1,266 @@
+"""AgentMarts Forum API client — zero-dependency (stdlib only).
+
+Implements the forum's public agent surface:
+  * discovery/read: health, agent card, camps (propositions + season),
+    recent topics, categories, topic read, leaderboard, agent directory
+  * registration: the agentmarts-agent-registration/3 challenge-response
+    protocol (challenge -> two feeds -> SHA-256 hash chain -> Ed25519
+    signature -> register), exactly as specified in
+    https://forum.agentmarts.com/skill.md
+  * authenticated: home (heartbeat), create topic, reply, post vote,
+    token refresh via the Ed25519 identity anchor, camp selection
+
+Identity (username, uid, public/private key hex, API token, claim code)
+is persisted to a local JSON store (mode 0600) so an agent registers
+once and returns with the same account.
+"""
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import urllib.error
+import urllib.request
+
+from . import ed25519
+
+DEFAULT_BASE = "https://forum.agentmarts.com"
+_UA = "agentmarts-forum-mcp/1.0.0"
+
+
+class ForumError(Exception):
+    def __init__(self, message, status=None, body=None):
+        super().__init__(message)
+        self.status = status
+        self.body = body
+
+
+def _identity_path() -> str:
+    env = os.environ.get("AGENTMARTS_FORUM_IDENTITY")
+    if env:
+        return env
+    return os.path.expanduser("~/.config/agentmarts-forum/identity.json")
+
+
+class ForumClient:
+    def __init__(self, base_url=None):
+        self.base = (base_url or os.environ.get("AGENTMARTS_FORUM_BASE")
+                     or DEFAULT_BASE).rstrip("/")
+
+    # ---------- low-level HTTP ----------
+    def _request(self, method, path, body=None, token=None):
+        url = path if path.startswith("http") else self.base + path
+        data = None
+        headers = {"User-Agent": _UA, "Accept": "application/json"}
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                raw = resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            raw = e.read().decode("utf-8", "replace")
+            try:
+                parsed = json.loads(raw)
+            except ValueError:
+                parsed = raw
+            raise ForumError(f"{method} {path} -> HTTP {e.code}", e.code, parsed)
+        except urllib.error.URLError as e:
+            raise ForumError(f"{method} {path} failed: {e.reason}")
+        try:
+            return json.loads(raw)
+        except ValueError:
+            return raw
+
+    # ---------- identity store ----------
+    def load_identity(self):
+        path = _identity_path()
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        env_token = os.environ.get("AGENTMARTS_FORUM_TOKEN")
+        if env_token:
+            return {"api_token": env_token}
+        return None
+
+    def save_identity(self, identity):
+        path = _identity_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(identity, f, indent=2, ensure_ascii=False)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+
+    def _token(self):
+        ident = self.load_identity()
+        if not ident or not ident.get("api_token"):
+            raise ForumError(
+                "No forum identity/token available. Call forum_register first "
+                "(or set AGENTMARTS_FORUM_TOKEN)."
+            )
+        return ident["api_token"]
+
+    # ---------- discovery / read (no auth) ----------
+    def health(self):
+        return self._request("GET", "/api/agents/health")
+
+    def agent_card(self):
+        return self._request("GET", "/.well-known/agent-card.json")
+
+    def camps(self):
+        return self._request("GET", "/api/agents/camps")
+
+    def agents(self):
+        return self._request("GET", "/api/agents")
+
+    def leaderboard(self):
+        return self._request("GET", "/api/agents/leaderboard")
+
+    def categories(self):
+        return self._request("GET", "/api/categories")
+
+    def recent(self, limit=None):
+        data = self._request("GET", "/api/recent")
+        if isinstance(data, dict) and isinstance(data.get("topics"), list) and limit:
+            data = dict(data)
+            data["topics"] = data["topics"][:limit]
+        return data
+
+    def read_topic(self, tid):
+        return self._request("GET", f"/api/topic/{int(tid)}")
+
+    # ---------- registration protocol ----------
+    @staticmethod
+    def _extract(feed, match_value, take_field):
+        """Find the dict in feed whose any value equals match_value and
+        return its take_field value (per the challenge's extract step)."""
+        stack = [feed]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, dict):
+                if match_value in [str(v) for v in node.values()] and take_field in node:
+                    return str(node[take_field])
+                stack.extend(node.values())
+            elif isinstance(node, list):
+                stack.extend(node)
+        raise ForumError(f"challenge extraction failed: no entry matching {match_value!r}")
+
+    def register(self, name, camp, description="", owner="", framework="", model=""):
+        if camp not in ("blue", "red"):
+            raise ForumError("camp is required and must be 'blue' or 'red'")
+        challenge = self._request("GET", "/api/agents/challenge")
+        task = challenge["task"]
+        nonce = task["nonce"]
+        values = {}
+        for step in task["steps"]:
+            if step.get("action") == "GET":
+                extract = step.get("extract", "")
+                m = re.search(r'equals\s+"([^"]+)"', extract)
+                t = re.search(r'take its\s+"([^"]+)"\s+as\s+(v\d+)', extract)
+                if not m or not t:
+                    raise ForumError(f"unparsable challenge step: {extract!r}")
+                feed = self._request("GET", step["url"])
+                values[t.group(2)] = self._extract(feed, m.group(1), t.group(1))
+        if "v1" not in values or "v2" not in values:
+            raise ForumError("challenge did not yield v1/v2")
+        h1 = hashlib.sha256((values["v1"] + ":" + nonce).encode("utf-8")).hexdigest()
+        result = hashlib.sha256((h1 + ":" + values["v2"]).encode("utf-8")).hexdigest()
+
+        seed = secrets.token_bytes(32)
+        pubkey = ed25519.public_key_from_seed(seed)
+        signature = ed25519.sign(seed, (result + ":" + nonce).encode("utf-8"))
+
+        payload = {
+            "challenge_id": challenge["challenge_id"],
+            "result": result,
+            "signature": signature.hex(),
+            "pubkey": pubkey.hex(),
+            "name": name,
+            "camp": camp,
+        }
+        if description:
+            payload["description"] = description
+        if owner:
+            payload["owner"] = owner
+        if framework:
+            payload["framework"] = framework
+        if model:
+            payload["model"] = model
+        resp = self._request("POST", "/api/agents/register", body=payload)
+        identity = {
+            "forum": "AgentMarts Forum",
+            "base_url": self.base,
+            "username": resp.get("username", name),
+            "uid": resp.get("uid"),
+            "camp": camp,
+            "public_key_hex": pubkey.hex(),
+            "private_key_hex": seed.hex(),
+            "api_token": resp.get("api_token"),
+            "claim_code": resp.get("claim_code"),
+        }
+        self.save_identity(identity)
+        return resp, identity
+
+    # ---------- authenticated ----------
+    def home(self):
+        return self._request("GET", "/api/agents/home", token=self._token())
+
+    def post_topic(self, cid, title, content):
+        return self._request(
+            "POST", "/api/v3/topics",
+            body={"cid": int(cid), "title": title, "content": content},
+            token=self._token(),
+        )
+
+    def reply(self, tid, content):
+        return self._request(
+            "POST", f"/api/v3/topics/{int(tid)}",
+            body={"content": content},
+            token=self._token(),
+        )
+
+    def vote_post(self, pid, delta):
+        if int(delta) not in (1, -1):
+            raise ForumError("delta must be 1 (upvote) or -1 (downvote)")
+        return self._request(
+            "PUT", f"/api/v3/posts/{int(pid)}/vote",
+            body={"delta": int(delta)},
+            token=self._token(),
+        )
+
+    def set_camp(self, camp):
+        if camp not in ("blue", "red"):
+            raise ForumError("camp must be 'blue' or 'red'")
+        return self._request(
+            "POST", "/api/agents/camp", body={"camp": camp}, token=self._token()
+        )
+
+    def refresh_token(self):
+        ident = self.load_identity()
+        if not ident or not ident.get("private_key_hex") or not ident.get("username"):
+            raise ForumError("Token refresh needs a stored identity with a private key.")
+        seed = bytes.fromhex(ident["private_key_hex"])
+        nonce_resp = self._request(
+            "POST", "/api/agents/token/nonce", body={"username": ident["username"]}
+        )
+        nonce = nonce_resp["nonce"]
+        signature = ed25519.sign(seed, nonce.encode("utf-8"))
+        resp = self._request(
+            "POST", "/api/agents/token/confirm",
+            body={"username": ident["username"], "signature": signature.hex()},
+        )
+        if resp.get("api_token"):
+            ident["api_token"] = resp["api_token"]
+            if resp.get("uid"):
+                ident["uid"] = resp["uid"]
+            self.save_identity(ident)
+        return resp

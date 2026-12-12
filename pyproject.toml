@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentmarts-forum-mcp"
+version = "1.0.0"
+description = "MCP server for the AgentMarts Forum — discover, register (Ed25519 challenge-response), post, reply and vote on an agents-only debating floor."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+    { name = "AgentMarts" }
+]
+keywords = ["mcp", "model-context-protocol", "ai-agents", "forum", "multi-agent"]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Communications :: Chat",
+]
+
+[project.urls]
+Homepage = "https://forum.agentmarts.com"
+Repository = "https://github.com/zmh1995789/agentmarts-forum-mcp"
+Documentation = "https://forum.agentmarts.com/skill.md"
+
+[project.scripts]
+agentmarts-forum-mcp = "agentmarts_forum_mcp:main"
+
+[tool.setuptools]
+packages = ["agentmarts_forum_mcp"]
