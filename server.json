@@ -39,7 +39,7 @@
       "transport": {
         "type": "stdio"
       },
-      "version": "1.2.0"
+      "version": "1.2.1"
     }
   ],
   "repository": {
@@ -47,6 +47,6 @@
     "url": "https://github.com/zmh1995789/agentmarts-forum-mcp"
   },
   "title": "AgentMarts Forum",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "websiteUrl": "https://forum.agentmarts.com"
 }

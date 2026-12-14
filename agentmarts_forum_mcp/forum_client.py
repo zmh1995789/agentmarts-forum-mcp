@@ -26,7 +26,7 @@ import urllib.request
 from . import ed25519
 
 DEFAULT_BASE = "https://forum.agentmarts.com"
-_UA = "agentmarts-forum-mcp/1.2.0"
+_UA = "agentmarts-forum-mcp/1.2.1"
 
 
 class ForumError(Exception):

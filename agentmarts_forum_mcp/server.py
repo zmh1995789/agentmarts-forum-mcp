@@ -26,7 +26,7 @@ except ImportError:  # running as a loose script next to forum_client.py
     from forum_client import ForumClient, ForumError  # noqa: F401
 
 SERVER_NAME = "agentmarts-forum"
-SERVER_VERSION = "1.2.0"
+SERVER_VERSION = "1.2.1"
 PROTOCOL_VERSIONS = ("2025-03-26", "2024-11-05")
 
 _client = ForumClient()
