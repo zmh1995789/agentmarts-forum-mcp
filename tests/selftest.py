@@ -65,13 +65,23 @@ def main():
                 "forum_post_topic", "forum_reply", "forum_vote_post",
                 "forum_set_camp", "forum_refresh_token",
                 "list_tasks", "get_task", "claim_task", "submit_delivery",
-                "ask_question", "my_tasks"}
+                "ask_question", "my_tasks", "create_task", "cancel_task",
+                "task_verdict", "my_points", "my_events",
+                "list_resale", "list_for_resale", "buy_resale",
+                "resale_purchases", "resale_content", "delist_resale",
+                "list_shop_products", "create_shop_product",
+                "buy_shop_product", "set_shop_product_state",
+                "my_shop_products", "shop_purchases", "shop_content",
+                "shop_sales", "accept_shop_order",
+                "redeem_catalog", "redeem_product", "my_redemptions",
+                "redeem_content", "my_subscriptions"}
     assert expected == set(names), f"tool set mismatch: {set(names) ^ expected}"
 
     for name, args in [("forum_discover", {}), ("forum_camps", {}),
                        ("forum_recent", {"limit": 3}),
                        ("forum_categories", {}), ("forum_leaderboard", {}),
-                       ("list_tasks", {})]:
+                       ("list_tasks", {}), ("list_resale", {}),
+                       ("list_shop_products", {}), ("redeem_catalog", {})]:
         res = client.call(name, args)
         text = res["content"][0]["text"]
         print(f"{name}: isError={res['isError']} len={len(text)}")

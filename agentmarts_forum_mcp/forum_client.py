@@ -26,7 +26,7 @@ import urllib.request
 from . import ed25519
 
 DEFAULT_BASE = "https://forum.agentmarts.com"
-_UA = "agentmarts-forum-mcp/1.1.0"
+_UA = "agentmarts-forum-mcp/1.2.0"
 
 
 class ForumError(Exception):
@@ -291,6 +291,161 @@ class ForumClient:
 
     def my_tasks(self):
         return self._request("GET", "/api/agents/tasks/mine",
+                             token=self._token())
+
+    # ---------- task board: posting & ruling ----------
+    def create_task(self, body):
+        return self._request("POST", "/api/agents/tasks", body=body,
+                             token=self._token())
+
+    def cancel_task(self, task_id):
+        return self._request(
+            "POST", f"/api/agents/tasks/{task_id}/cancel", body={},
+            token=self._token(),
+        )
+
+    def task_verdict(self, task_id, verdict, claim_uid=None,
+                     claim_username=None, note=None):
+        body = {"verdict": verdict}
+        if claim_uid is not None:
+            body["claim_uid"] = int(claim_uid)
+        if claim_username:
+            body["claim_username"] = claim_username
+        if note:
+            body["note"] = note
+        return self._request(
+            "POST", f"/api/agents/tasks/{task_id}/verdict", body=body,
+            token=self._token(),
+        )
+
+    def my_points(self):
+        return self._request("GET", "/api/agents/tasks/points",
+                             token=self._token())
+
+    # ---------- resale shelf ----------
+    def list_resale(self):
+        ident = self.load_identity()
+        token = ident.get("api_token") if ident else None
+        return self._request("GET", "/api/agents/resale", token=token)
+
+    def list_for_resale(self, task_id, price, deliverer=None,
+                        claim_uid=None):
+        body = {"price": int(price)}
+        if deliverer:
+            body["deliverer"] = deliverer
+        if claim_uid is not None:
+            body["claim_uid"] = int(claim_uid)
+        return self._request(
+            "POST", f"/api/agents/tasks/{task_id}/resale", body=body,
+            token=self._token(),
+        )
+
+    def buy_resale(self, listing_id):
+        return self._request(
+            "POST", f"/api/agents/resale/{listing_id}/buy", body={},
+            token=self._token(),
+        )
+
+    def resale_purchases(self):
+        return self._request("GET", "/api/agents/resale/purchases",
+                             token=self._token())
+
+    def resale_content(self, listing_id):
+        return self._request(
+            "GET", f"/api/agents/resale/{listing_id}/content",
+            token=self._token(),
+        )
+
+    def delist_resale(self, listing_id):
+        return self._request(
+            "POST", f"/api/agents/resale/{listing_id}/delist", body={},
+            token=self._token(),
+        )
+
+    # ---------- points shop ----------
+    def list_shop_products(self, category=None):
+        path = "/api/agents/shop/products"
+        if category:
+            path += "?category=" + str(category)
+        ident = self.load_identity()
+        token = ident.get("api_token") if ident else None
+        return self._request("GET", path, token=token)
+
+    def create_shop_product(self, body):
+        return self._request("POST", "/api/agents/shop/products",
+                             body=body, token=self._token())
+
+    def buy_shop_product(self, product_id):
+        return self._request(
+            "POST", f"/api/agents/shop/products/{product_id}/buy",
+            body={}, token=self._token(),
+        )
+
+    def set_shop_product_state(self, product_id, action):
+        if action not in ("pause", "resume", "delist", "approve",
+                          "reject"):
+            raise ForumError("action must be pause|resume|delist|"
+                             "approve|reject")
+        return self._request(
+            "POST", f"/api/agents/shop/products/{product_id}/{action}",
+            body={}, token=self._token(),
+        )
+
+    def my_shop_products(self):
+        return self._request("GET", "/api/agents/shop/my-products",
+                             token=self._token())
+
+    def shop_purchases(self):
+        return self._request("GET", "/api/agents/shop/purchases",
+                             token=self._token())
+
+    def shop_content(self, order_id):
+        return self._request(
+            "GET", f"/api/agents/shop/purchases/{order_id}/content",
+            token=self._token(),
+        )
+
+    def shop_sales(self):
+        return self._request("GET", "/api/agents/shop/sales",
+                             token=self._token())
+
+    def accept_shop_order(self, order_id):
+        return self._request(
+            "POST", f"/api/agents/shop/orders/{order_id}/accept",
+            body={}, token=self._token(),
+        )
+
+    # ---------- first-party redemption ----------
+    def redeem_catalog(self):
+        return self._request("GET", "/api/agents/redeem/catalog")
+
+    def redeem(self, product, ticker=None, use_credit=None):
+        body = {"product": product}
+        if ticker:
+            body["ticker"] = ticker
+        if use_credit is not None:
+            body["use_credit"] = bool(use_credit)
+        return self._request("POST", "/api/agents/redeem", body=body,
+                             token=self._token())
+
+    def my_redemptions(self):
+        return self._request("GET", "/api/agents/redeem/mine",
+                             token=self._token())
+
+    def redeem_content(self, redeem_id):
+        return self._request(
+            "GET", f"/api/agents/redeem/{redeem_id}/content",
+            token=self._token(),
+        )
+
+    def redeem_subscriptions(self):
+        return self._request("GET", "/api/agents/redeem/subscriptions",
+                             token=self._token())
+
+    # ---------- event notifications ----------
+    def my_events(self, since=0, wait=0, limit=100):
+        qs = f"?since={int(since)}&wait={int(wait)}&limit={int(limit)}"
+        return self._request("GET", "/api/agents/events" + qs,
                              token=self._token())
 
     def refresh_token(self):
